@@ -43,7 +43,7 @@ type ConsumerGroupsResp struct {
 	ConsumerGroups []string `json:"consumers"`
 }
 
-type ConsumerGroupTopicsResp struct {
+type TopicsResp struct {
 	BurrowResp
 	Topics []string `json:"topics"`
 }
@@ -64,18 +64,18 @@ type ConsumerGroupStatus struct {
 	Cluster    string      `json:"cluster"`
 	Group      string      `json:"group"`
 	Status     string      `json:"status"`
-	Complete   bool        `json:"complete"`
 	MaxLag     Partition   `json:"maxlag"`
 	Partitions []Partition `json:"partitions"`
 	TotalLag   int64       `json:"totallag"`
 }
 
 type Partition struct {
-	Topic     string `json:"topic"`
-	Partition int32  `json:"partition"`
-	Status    string `json:"status"`
-	Start     Offset `json:"start"`
-	End       Offset `json:"end"`
+	Topic      string `json:"topic"`
+	Partition  int32  `json:"partition"`
+	Status     string `json:"status"`
+	Start      Offset `json:"start"`
+	End        Offset `json:"end"`
+	CurrentLag int64  `json:"current_lag"`
 }
 
 type ConsumerGroupStatusResp struct {
@@ -89,8 +89,9 @@ type ClusterTopicDetailsResp struct {
 }
 
 type BurrowClient struct {
-	baseUrl string
-	client  *http.Client
+	baseUrl    string
+	apiversion int
+	client     *http.Client
 }
 
 func (bc *BurrowClient) buildUrl(endpoint string) (string, error) {
@@ -149,7 +150,7 @@ func (bc *BurrowClient) HealthCheck() (bool, error) {
 }
 
 func (bc *BurrowClient) ListClusters() (*ClustersResp, error) {
-	endpoint, err := bc.buildUrl("/v2/kafka")
+	endpoint, err := bc.buildUrl("/kafka")
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +175,7 @@ func (bc *BurrowClient) ListClusters() (*ClustersResp, error) {
 }
 
 func (bc *BurrowClient) ClusterDetails(cluster string) (*ClusterDetailsResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s", cluster))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s", cluster))
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +202,7 @@ func (bc *BurrowClient) ClusterDetails(cluster string) (*ClusterDetailsResp, err
 }
 
 func (bc *BurrowClient) ListConsumers(cluster string) (*ConsumerGroupsResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/consumer", cluster))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/consumer", cluster))
 	if err != nil {
 		return nil, err
 	}
@@ -227,13 +228,13 @@ func (bc *BurrowClient) ListConsumers(cluster string) (*ConsumerGroupsResp, erro
 	return consumers, nil
 }
 
-func (bc *BurrowClient) ListConsumerTopics(cluster, consumerGroup string) (*ConsumerGroupTopicsResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/consumer/%s/topic", cluster, consumerGroup))
+func (bc *BurrowClient) ListConsumerTopics(cluster, consumerGroup string) (*TopicsResp, error) {
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/consumer/%s/topic", cluster, consumerGroup))
 	if err != nil {
 		return nil, err
 	}
 
-	consumerTopics := &ConsumerGroupTopicsResp{}
+	consumerTopics := &TopicsResp{}
 	err = bc.getJsonReq(endpoint, consumerTopics)
 	if err != nil {
 		log.WithFields(log.Fields{
@@ -249,7 +250,34 @@ func (bc *BurrowClient) ListConsumerTopics(cluster, consumerGroup string) (*Cons
 			"err":           consumerTopics.Message,
 			"consumerGroup": consumerGroup,
 			"cluster":       cluster,
-		}).Error("error retriving consumer group topics")
+		}).Error("error retrieving consumer group topics")
+		return nil, errors.New(consumerTopics.Message)
+	}
+
+	return consumerTopics, nil
+}
+
+func (bc *BurrowClient) ListClusterTopics(cluster string) (*TopicsResp, error) {
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/topic", cluster))
+	if err != nil {
+		return nil, err
+	}
+
+	consumerTopics := &TopicsResp{}
+	err = bc.getJsonReq(endpoint, consumerTopics)
+	if err != nil {
+		log.WithFields(log.Fields{
+			"err":     err,
+			"cluster": cluster,
+		}).Error("error retrieving cluster topics")
+		return nil, err
+	}
+
+	if consumerTopics.Error {
+		log.WithFields(log.Fields{
+			"err":     consumerTopics.Message,
+			"cluster": cluster,
+		}).Error("error retrieving cluster topics")
 		return nil, errors.New(consumerTopics.Message)
 	}
 
@@ -257,7 +285,7 @@ func (bc *BurrowClient) ListConsumerTopics(cluster, consumerGroup string) (*Cons
 }
 
 func (bc *BurrowClient) ConsumerGroupTopicDetails(cluster, consumerGroup, topic string) (*ConsumerGroupTopicDetailsResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/consumer/%s/topic/%s", cluster, consumerGroup, topic))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/consumer/%s/topic/%s", cluster, consumerGroup, topic))
 	if err != nil {
 		return nil, err
 	}
@@ -288,7 +316,7 @@ func (bc *BurrowClient) ConsumerGroupTopicDetails(cluster, consumerGroup, topic 
 }
 
 func (bc *BurrowClient) ConsumerGroupStatus(cluster, consumerGroup string) (*ConsumerGroupStatusResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/consumer/%s/status", cluster, consumerGroup))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/consumer/%s/status", cluster, consumerGroup))
 	if err != nil {
 		return nil, err
 	}
@@ -317,7 +345,7 @@ func (bc *BurrowClient) ConsumerGroupStatus(cluster, consumerGroup string) (*Con
 }
 
 func (bc *BurrowClient) ConsumerGroupLag(cluster, consumerGroup string) (*ConsumerGroupStatusResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/consumer/%s/lag", cluster, consumerGroup))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/consumer/%s/lag", cluster, consumerGroup))
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +374,7 @@ func (bc *BurrowClient) ConsumerGroupLag(cluster, consumerGroup string) (*Consum
 }
 
 func (bc *BurrowClient) ClusterTopicDetails(cluster, topic string) (*ClusterTopicDetailsResp, error) {
-	endpoint, err := bc.buildUrl(fmt.Sprintf("/v2/kafka/%s/topic/%s", cluster, topic))
+	endpoint, err := bc.buildUrl(fmt.Sprintf("/kafka/%s/topic/%s", cluster, topic))
 	if err != nil {
 		return nil, err
 	}
@@ -374,9 +402,10 @@ func (bc *BurrowClient) ClusterTopicDetails(cluster, topic string) (*ClusterTopi
 	return topicDetails, nil
 }
 
-func MakeBurrowClient(baseUrl string) *BurrowClient {
+func MakeBurrowClient(baseUrl string, apiVersion int) *BurrowClient {
 	return &BurrowClient{
-		baseUrl: baseUrl,
+		baseUrl:    fmt.Sprintf("%s/v%d", baseUrl, apiVersion),
+		apiversion: apiVersion,
 		client: &http.Client{
 			Timeout: 10 * time.Second,
 		},
